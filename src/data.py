@@ -2,7 +2,6 @@ import requests
 from datetime import datetime
 from PySide6.QtCore import QRunnable
 from urllib.parse import urlencode
-import json
 
 
 class StockFetcher:
@@ -14,83 +13,13 @@ class StockFetcher:
             })
 
     def fetch(self, stock_id: str):
-        if stock_id.startswith("^"):
-            return self._fetch_index(stock_id)
-        else:
-            return self._fetch_stock(stock_id)
+        return self.fetch_batch([stock_id])[0]
 
     def turnover_calculator(self, raw_turnover):
         if raw_turnover >= 100:
             return round(raw_turnover / 100, 2)
         else:
             return round(raw_turnover / 100, 3)
-
-    def _fetch_index(self, stock_id):
-        try:
-            base_url = "https://tw.stock.yahoo.com"
-            api_endpoint = "/_td-stock/api/resource/FinanceChartService.ApacLibraChartIndex"
-            stock_symbol = f"{stock_id}"
-
-            # 分成兩組參數：分號參數 和 & 參數
-            semicolon_params = {
-                "format": "true",
-                "type": "tick",
-                "symbols": f'{json.dumps([stock_symbol])}',
-            }
-
-            ampersand_params = {
-                "device": "desktop",
-                "ecma": "modern",
-                "intl": "tw",
-                "lang": "zh-Hant-TW",
-                "partner": "none",
-                "region": "TW",
-                "site": "finance",
-                "tz": "Asia/Taipei",
-                "returnMeta": "true",
-            }
-
-            # 組建分號分隔的字串
-            semicolon_string_parts = []
-            for key, value in semicolon_params.items():
-                semicolon_string_parts.append(f"{key}={value}")
-            semicolon_string = ";".join(semicolon_string_parts)
-
-            # 組建 & 分隔的 query string (使用 urllib.parse.urlencode)
-            ampersand_query_string = urlencode(ampersand_params)
-
-            # 組合完整的 URL
-            full_url = f"{base_url}{api_endpoint};{semicolon_string}?{ampersand_query_string}"
-
-            header = {"Referer": f"https://tw.stock.yahoo.com/s/tse.php"}
-            resp = self.session.get(url=full_url, headers=header, timeout=5)
-
-            resp.raise_for_status()
-
-            resp_json = resp.json()
-            # 股票名稱
-            symbol_name = resp_json.get("data")[0].get("chart").get("meta").get("name")
-            # 現在價格
-            latest_price = resp_json.get("data")[0].get("chart").get("quote").get("price").get("sort")
-            # 漲跌
-            change = resp_json.get("data")[0].get("chart").get("quote").get("change", {}).get("raw", "-")
-            # 漲跌幅
-            percentage = resp_json.get("data")[0].get("chart").get("quote").get("changePercent").get("fmt")
-            # 今日最高
-            day_high = resp_json.get("data")[0].get("chart").get("quote").get("dayHighPrice").get("sort")
-            # 今日最低
-            day_low = resp_json.get("data")[0].get("chart").get("quote").get("dayLowPrice").get("sort")
-            # 成交量
-            volume = divmod(int(resp_json.get("data")[0].get("chart").get("quote").get("volume")), 1000)[0]
-            # 開盤價格
-            open_price = resp_json.get("data")[0].get("chart").get("quote").get("openPrice").get("sort")
-            # 成交金額
-            turnover = self.turnover_calculator(float(resp_json.get("data")[0].get("chart").get("quote").get("turnoverM")))
-
-            return [stock_id, symbol_name, latest_price, change, percentage, day_high, day_low, open_price, volume, turnover]
-        except Exception as e:
-            print(f'Exception: {e}')
-            return [stock_id, "-", "-", "-", "-", "-", "-", "-", "-", "-"]
 
     def _parse_stock_item(self, stock_id: str, item: dict):
         try:
@@ -110,61 +39,19 @@ class StockFetcher:
             print(f'Exception parsing stock {stock_id}: {e}')
             return [stock_id, "-", "-", "-", "-", "-", "-", "-", "-", "-"]
 
-    def _fetch_stock(self, stock_id):
+    @staticmethod
+    def _yahoo_symbol(stock_id: str) -> str:
+        # 指數 (例如 ^TWII) 不需要後綴；上櫃股票用 .TW 查詢時 Yahoo 會自動對應到 .TWO
+        return stock_id if stock_id.startswith("^") else f"{stock_id}.TW"
+
+    def fetch_batch(self, stock_ids: list[str]):
+        if not stock_ids:
+            return []
+
         try:
             base_url = "https://tw.stock.yahoo.com"
             api_endpoint = "/_td-stock/api/resource/StockServices.stockList"
-            stock_symbol = f"{stock_id}.TW"
-
-            # 分成兩組參數：分號參數 和 & 參數
-            semicolon_params = {
-                "autoRefresh": int(datetime.now().timestamp() * 1000),
-                "fields": "avgPrice,orderbook",
-                "symbols": stock_symbol,
-            }
-
-            ampersand_params = {
-                "device": "desktop",
-                "ecma": "modern",
-                "intl": "tw",
-                "lang": "zh-Hant-TW",
-                "partner": "none",
-                "region": "TW",
-                "site": "finance",
-                "tz": "Asia/Taipei",
-                "returnMeta": "true",
-            }
-
-            # 組建分號分隔的字串
-            semicolon_string_parts = []
-            for key, value in semicolon_params.items():
-                semicolon_string_parts.append(f"{key}={value}")
-            semicolon_string = ";".join(semicolon_string_parts)
-
-            # 組建 & 分隔的 query string (使用 urllib.parse.urlencode)
-            ampersand_query_string = urlencode(ampersand_params)
-
-            # 組合完整的 URL
-            full_url = f"{base_url}{api_endpoint};{semicolon_string}?{ampersand_query_string}"
-
-            header = {"Referer": f"https://tw.stock.yahoo.com/quote/{stock_id}.TW"}
-            resp = self.session.get(url=full_url, headers=header, timeout=5)
-            resp.raise_for_status()
-
-            resp_json = resp.json()
-            data_items = resp_json.get("data", [])
-            if data_items:
-                return self._parse_stock_item(stock_id, data_items[0])
-            return [stock_id, "-", "-", "-", "-", "-", "-", "-", "-", "-"]
-        except Exception as e:
-            print(f'Exception: {e}')
-            return [stock_id, "-", "-", "-", "-", "-", "-", "-", "-", "-"]
-
-    def _fetch_batch_stocks(self, stock_ids: list[str]):
-        try:
-            base_url = "https://tw.stock.yahoo.com"
-            api_endpoint = "/_td-stock/api/resource/StockServices.stockList"
-            symbols_param = ",".join(f"{s}.TW" for s in stock_ids)
+            symbols_param = ",".join(self._yahoo_symbol(s) for s in stock_ids)
 
             semicolon_params = {
                 "autoRefresh": int(datetime.now().timestamp() * 1000),
@@ -210,26 +97,8 @@ class StockFetcher:
 
             return batch_results
         except Exception as e:
-            print(f'Exception in _fetch_batch_stocks: {e}')
+            print(f'Exception in fetch_batch: {e}')
             return [[stock_id, "-", "-", "-", "-", "-", "-", "-", "-", "-"] for stock_id in stock_ids]
-
-    def fetch_batch(self, stock_ids: list[str]):
-        if not stock_ids:
-            return []
-
-        results = []
-        regular_stock_ids = []
-
-        for stock_id in stock_ids:
-            if stock_id.startswith("^"):
-                results.append(self._fetch_index(stock_id))
-            else:
-                regular_stock_ids.append(stock_id)
-
-        if regular_stock_ids:
-            results.extend(self._fetch_batch_stocks(regular_stock_ids))
-
-        return results
 
 stock_fetcher = StockFetcher()
 

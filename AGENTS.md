@@ -90,14 +90,9 @@ load_enable_price_color() -> bool
 
 **`StockFetcher`** is instantiated once at module level (`stock_fetcher`) and shared across all threads.
 
-`fetch(stock_id)` dispatches to:
+`fetch_batch(stock_ids)` queries every symbol, market index included, with a single comma-separated `StockServices.stockList` request. `fetch(stock_id)` is a thin wrapper that calls `fetch_batch()` with one symbol.
 
-| Condition | Method | API endpoint |
-|---|---|---|
-| `stock_id` starts with `^` | `_fetch_index()` | `FinanceChartService.ApacLibraChartIndex` |
-| Otherwise | `_fetch_stock()` | `StockServices.stockList` |
-
-`fetch_batch(stock_ids)` batches regular stock queries into a single comma-separated `StockServices.stockList` request while querying any index symbols individually.
+`_yahoo_symbol()` maps a stock ID to its Yahoo symbol: IDs starting with `^` are sent unchanged, everything else gets a `.TW` suffix (Yahoo resolves OTC stocks to `.TWO` by itself).
 
 Both methods return 10-element list(s):
 
@@ -310,13 +305,13 @@ Runs in parallel on two runners:
 4. Call the new save method inside `accept_settings()`
 
 ### Add a new table column
-1. Extend the return list in `StockFetcher._fetch_stock()` and `_fetch_index()`
+1. Extend the return list in `StockFetcher._parse_stock_item()` and every placeholder list in `data.py`
 2. Append the header string to `StockTable.headers`
 3. Update any column-index constants in `StockTableModel` if needed
 
 ### Add a new data source
-1. Add an `elif` branch in `StockFetcher.fetch()` based on symbol format
-2. Implement `_fetch_xxx()` — must return a list of the same length as existing fetchers
+1. Split the new symbol format out in `StockFetcher.fetch_batch()`
+2. Implement `_fetch_xxx()` — must return a list of the same length as `_parse_stock_item()`
 
 ---
 
