@@ -75,6 +75,7 @@ class StockTable(QWidget):
         self.table_view.setModel(self.model)
         self.table_view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table_view.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table_view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table_view.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.table_view.setDragDropOverwriteMode(False)
