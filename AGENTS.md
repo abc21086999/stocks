@@ -175,11 +175,11 @@ Extends `QAbstractTableModel`. Owns all data; no UI logic.
 
 ```python
 stock_order: list[str]        # display order
-rows_by_id:  dict[str, list]  # stock_id → 9-element data list
+rows_by_id:  dict[str, list]  # stock_id → 10-element data list
 ```
 
 **Color logic (`_price_color`):**
-- Reads `stock_data[PERCENTAGE_COLUMN]` (index 3)
+- Reads `stock_data[PERCENTAGE_COLUMN]` (index 4)
 - Colors `PRICE_COLUMN` (index 2): `> 0` → `QColor("red")`, `< 0` → `QColor("green")`
 - Returns `None` (no color) when disabled or when the value cannot be parsed
 
