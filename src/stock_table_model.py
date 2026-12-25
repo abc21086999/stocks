@@ -1,4 +1,4 @@
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
+from PySide6.QtCore import QAbstractTableModel, QMimeData, QModelIndex, Qt
 from PySide6.QtGui import QColor
 
 
@@ -8,6 +8,8 @@ class StockTableModel(QAbstractTableModel):
     PRICE_COLUMN = 2
     CHANGE_COLUMN = 3
     PERCENTAGE_COLUMN = 4
+    MARKET_INDEX_ID = "^TWII"
+    ROW_MIME_TYPE = "application/x-stocks-row"
 
     def __init__(self, headers, price_color_enabled=True, parent=None):
         super().__init__(parent)
@@ -51,8 +53,34 @@ class StockTableModel(QAbstractTableModel):
 
     def flags(self, index):
         if not index.isValid():
-            return Qt.ItemFlag.NoItemFlags
-        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+            # Only the gaps between rows accept drops, never the cells themselves.
+            return Qt.ItemFlag.ItemIsDropEnabled
+
+        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        if self.stock_order[index.row()] != self.MARKET_INDEX_ID:
+            flags |= Qt.ItemFlag.ItemIsDragEnabled
+        return flags
+
+    def supportedDropActions(self):
+        return Qt.DropAction.MoveAction
+
+    def mimeTypes(self):
+        return [self.ROW_MIME_TYPE]
+
+    def mimeData(self, indexes):
+        mime_data = QMimeData()
+        if indexes:
+            stock_id = self.stock_order[indexes[0].row()]
+            mime_data.setData(self.ROW_MIME_TYPE, stock_id.encode("utf-8"))
+        return mime_data
+
+    def dropMimeData(self, data, action, row, column, parent):
+        if action != Qt.DropAction.MoveAction or not data.hasFormat(self.ROW_MIME_TYPE):
+            return False
+
+        stock_id = data.data(self.ROW_MIME_TYPE).data().decode("utf-8")
+        # Qt reports -1 when the row is dropped on the empty area below the table.
+        return self.move_stock(stock_id, row if row >= 0 else len(self.stock_order))
 
     def set_stock_ids(self, stock_ids):
         """Reset the displayed rows while retaining any data for unchanged stocks."""
@@ -86,6 +114,24 @@ class StockTableModel(QAbstractTableModel):
         self.stock_order.pop(row)
         del self.rows_by_id[stock_id]
         self.endRemoveRows()
+
+    def move_stock(self, stock_id, destination):
+        """Move a stock in front of the row currently at `destination`."""
+        if stock_id not in self.rows_by_id or stock_id == self.MARKET_INDEX_ID:
+            return False
+
+        # The market index stays pinned at the top.
+        first_row = 1 if self.stock_order[0] == self.MARKET_INDEX_ID else 0
+        destination = max(first_row, min(destination, len(self.stock_order)))
+        source = self.stock_order.index(stock_id)
+        if destination in (source, source + 1):
+            return False
+
+        self.beginMoveRows(QModelIndex(), source, source, QModelIndex(), destination)
+        self.stock_order.pop(source)
+        self.stock_order.insert(destination - (destination > source), stock_id)
+        self.endMoveRows()
+        return True
 
     def update_stock_data(self, stock_data):
         if not stock_data:

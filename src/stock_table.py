@@ -1,6 +1,7 @@
 from datetime import datetime, time, timedelta, timezone
-from PySide6.QtCore import QTimer, Qt, Signal, Slot
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QSizePolicy, QTableView, QVBoxLayout, QWidget
+from PySide6.QtCore import QPersistentModelIndex, QPoint, QTimer, Qt, Signal, Slot
+from PySide6.QtGui import QDrag
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QSizePolicy, QTableView, QVBoxLayout, QWidget
 from .data import FetchBatchStockData, FetchStockData
 from .stock_table_model import StockTableModel
 
@@ -9,8 +10,49 @@ from .stock_table_model import StockTableModel
 TAIPEI_TZ = timezone(timedelta(hours=8))
 
 
+class StockTableView(QTableView):
+    """Table view whose rows can be dragged although selection is disabled."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._drag_index = QPersistentModelIndex()
+        self._drag_start_position = QPoint()
+
+    def mousePressEvent(self, event):
+        self._drag_index = QPersistentModelIndex()
+        if event.button() == Qt.MouseButton.LeftButton:
+            position = event.position().toPoint()
+            index = self.indexAt(position)
+            if index.isValid() and index.flags() & Qt.ItemFlag.ItemIsDragEnabled:
+                self._drag_index = QPersistentModelIndex(index)
+                self._drag_start_position = position
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        # Qt only starts drags for selected rows, so detect the gesture ourselves.
+        if event.buttons() & Qt.MouseButton.LeftButton and self._drag_index.isValid():
+            distance = (event.position().toPoint() - self._drag_start_position).manhattanLength()
+            if distance >= QApplication.startDragDistance():
+                index = self.model().index(self._drag_index.row(), self._drag_index.column())
+                self._drag_index = QPersistentModelIndex()
+                self._drag_row(index)
+            return
+        super().mouseMoveEvent(event)
+
+    def _drag_row(self, index):
+        drag = QDrag(self)
+        drag.setMimeData(self.model().mimeData([index]))
+        row_rect = self.visualRect(index)
+        row_rect.setLeft(0)
+        row_rect.setRight(self.viewport().width() - 1)
+        drag.setPixmap(self.viewport().grab(row_rect))
+        drag.exec(Qt.DropAction.MoveAction)
+        self.setState(QAbstractItemView.State.NoState)
+
+
 class StockTable(QWidget):
     data_signal = Signal(list)
+    order_changed = Signal(list)
 
     def __init__(self, setting_manager, thread_pool):
         super().__init__()
@@ -29,11 +71,13 @@ class StockTable(QWidget):
             self.setting_manager.load_enable_price_color(),
             self,
         )
-        self.table_view = QTableView(self)
+        self.table_view = StockTableView(self)
         self.table_view.setModel(self.model)
         self.table_view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table_view.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table_view.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.table_view.setDragDropOverwriteMode(False)
         self.table_view.setAlternatingRowColors(False)
         self.table_view.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.table_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -64,6 +108,7 @@ class StockTable(QWidget):
         layout.addWidget(self.table_view)
 
         self.data_signal.connect(self.handle_stock_data)
+        self.model.rowsMoved.connect(self._save_stock_order)
 
         # Populate the initial rows before the first fetch, but size the window only
         # after its complete layout has been attached to the top-level widget.
@@ -218,6 +263,12 @@ class StockTable(QWidget):
         return 0 <= today_weekday <= 4 and market_open <= now_hour_min <= market_close
 
     @Slot()
+    def _save_stock_order(self):
+        stock_order = list(self.model.stock_order)
+        self.setting_manager.save_stock_id(stock_order)
+        self.order_changed.emit(stock_order)
+
+    @Slot()
     def reload_table(self):
         self.update_table_content()
         self._schedule_height_adjustment()
@@ -227,7 +278,7 @@ class StockTable(QWidget):
             return
 
         if self.model.stock_order:
-            self.thread_pool.start(FetchBatchStockData(self.model.stock_order, self.data_signal))
+            self.thread_pool.start(FetchBatchStockData(list(self.model.stock_order), self.data_signal))
 
     @Slot(str)
     def add_stock(self, stock_id):

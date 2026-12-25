@@ -51,6 +51,11 @@ class AddStocks(QWidget):
         self.stock_list = self.setting_manager.load_stock_id()
         self.settings_changed.emit()
 
+    @Slot(list)
+    def set_stock_list(self, stock_list):
+        """Keep our copy in sync so the next save does not restore the old order."""
+        self.stock_list = list(stock_list)
+
     def is_valid_stock_id(self, stock_id: str) -> bool:
         return bool(self._pattern.match(stock_id))
 
