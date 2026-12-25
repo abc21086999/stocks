@@ -1,8 +1,12 @@
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
 from PySide6.QtCore import QTimer, Qt, Signal, Slot
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QSizePolicy, QTableView, QVBoxLayout, QWidget
 from .data import FetchBatchStockData, FetchStockData
 from .stock_table_model import StockTableModel
+
+
+# 台灣沒有日光節約時間，固定使用 UTC+8
+TAIPEI_TZ = timezone(timedelta(hours=8))
 
 
 class StockTable(QWidget):
@@ -206,8 +210,9 @@ class StockTable(QWidget):
                 QTimer.singleShot(0, self._expand_window_width_if_needed)
 
     def is_market_open(self) -> bool:
-        today_weekday = datetime.today().weekday()
-        now_hour_min = datetime.now().time()
+        now = datetime.now(TAIPEI_TZ)
+        today_weekday = now.weekday()
+        now_hour_min = now.time()
         market_open = time(hour=9, minute=0)
         market_close = time(hour=13, minute=40)
         return 0 <= today_weekday <= 4 and market_open <= now_hour_min <= market_close

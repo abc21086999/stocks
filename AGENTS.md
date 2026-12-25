@@ -160,7 +160,7 @@ This ensures Qt finishes laying out the table before any measurement is taken.
 - **Width auto-expansion (`_expand_window_width_if_needed`)**: Triggered in `handle_stock_data()`. If real-time value updates widen any column beyond the current viewport, the window width expands automatically (one-way expansion only; never shrinks) to prevent horizontal scrollbars. Debounced via `_width_expansion_pending` and `QTimer.singleShot(0, ...)`.
 - **Height auto-adaptation (`_adjust_window_height`, `_schedule_height_adjustment`)**: Triggered on `add_stock()`, `remove_stock()`, and `reload_table()`. Recalculates total row height and expands or shrinks the window height accordingly (bounded by `window.minimumHeight()`) to prevent vertical scrollbars and eliminate empty gray space. Debounced via `_height_adjustment_pending` and `QTimer.singleShot(0, ...)`.
 
-**`is_market_open()`** returns `True` on weekdays (Mon–Fri) between 09:00 and 13:40 local time. Public holidays are **not** accounted for.
+**`is_market_open()`** returns `True` on weekdays (Mon–Fri) between 09:00 and 13:40 Taipei time (fixed UTC+8, regardless of the computer's time zone). Public holidays are **not** accounted for.
 
 ---
 
